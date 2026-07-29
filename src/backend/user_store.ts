@@ -405,8 +405,8 @@ export class UserStore {
           if (u) return u;
         }
       }
-      // Fallback to default user for convenience
-      return Array.from(this.users.values())[0] || null;
+      // No fallback — an unrecognised token should be treated as anonymous.
+      return null;
     }
     return this.users.get(session.userId) || null;
   }

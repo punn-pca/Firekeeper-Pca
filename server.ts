@@ -379,14 +379,18 @@ app.post("/api/admin/promote", (req, res) => {
       }
     };
     let closed = false;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     // The request closes after Express has consumed the POST body. The
     // response is the long-lived SSE connection we need to monitor.
-    res.on("close", () => { closed = true; });
+    res.on("close", () => {
+      closed = true;
+      if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
+    });
     const startTime = Date.now();
     let currentStage = 0;
     let lastStageDetail = "กำลังเริ่มวิเคราะห์ข้อมูลนำเข้า";
     send({ type: "progress", stage: stages[0][0], detail: lastStageDetail, index: 0, total: stages.length });
-    const heartbeatTimer = setInterval(() => {
+    heartbeatTimer = setInterval(() => {
       if (closed) return;
       const [stage] = stages[Math.min(currentStage, stages.length - 1)];
       send({

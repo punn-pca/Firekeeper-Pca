@@ -17,10 +17,27 @@
       "tier": "ultimate",
       "tokensUsedThisMonth": 0,
       "monthlyResetAt": "2026-08-01T00:00:00.000Z",
-      "tierUpdatedAt": "2026-07-29T10:31:37.415Z"
+      "tierUpdatedAt": "2026-07-29T10:41:39.933Z"
+    },
+    {
+      "id": "usr_1785321481597_353",
+      "email": "test@test.com",
+      "name": "Test User",
+      "role": "user",
+      "tier": "free",
+      "tokensUsedThisMonth": 1105,
+      "monthlyResetAt": "2026-08-01T00:00:00.000Z",
+      "tierUpdatedAt": "2026-07-29T10:38:01.597Z",
+      "createdAt": "2026-07-29T10:38:01.597Z",
+      "lastLoginAt": "2026-07-29T10:38:01.707Z",
+      "preferences": {
+        "theme": "dark",
+        "defaultTone": "Formal Architect"
+      }
     }
   ],
   "passwords": {
-    "khung.kriangkrai@gmail.com": "pca123456"
+    "khung.kriangkrai@gmail.com": "pca123456",
+    "test@test.com": "test1234"
   }
 }
