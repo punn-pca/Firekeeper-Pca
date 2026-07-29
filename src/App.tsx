@@ -52,7 +52,6 @@ import {
 } from "lucide-react";
 import { 
   analyze, 
-  analyzeStream,
   getMemories, 
   addMemory, 
   deleteMemory, 
@@ -66,7 +65,6 @@ import PersonalHistoryModal from "./components/PersonalHistoryModal";
 import UserProfileModal from "./components/UserProfileModal";
 import AdminPanel from "./components/AdminPanel";
 import DecisionIntelligencePanel from "./components/DecisionIntelligencePanel";
-import ThinkingStepProgress from "./components/ThinkingStepProgress";
 import type { PersonalHistoryEntry } from "./components/PersonalHistoryModal";
 import type { InitialQuestionnaireData, SupplementQuestionnaireData } from "./components/QuestionnaireForm";
 import type {
@@ -552,9 +550,6 @@ function App() {
   const [input, setInput] = useState<string>("");
   const [inputText, setInputText] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
-  const [thinkingStep, setThinkingStep] = useState<string>("");
-  const [activeStageIndex, setActiveStageIndex] = useState<number>(1);
-  const [streamProgress, setStreamProgress] = useState<number>(0);
   const [expandedTraceMsgId, setExpandedTraceMsgId] = useState<string | null>(null);
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
   const [expandedAnalysisMsgIds, setExpandedAnalysisMsgIds] = useState<Record<string, boolean>>({});
@@ -1011,7 +1006,7 @@ function App() {
     scrollToBottom();
     const timer = setTimeout(scrollToBottom, 100);
     return () => clearTimeout(timer);
-  }, [sessions, currentSessionId, loading, thinkingStep]);
+  }, [sessions, currentSessionId, loading]);
 
   // Auto-resize textarea when input text changes
   useEffect(() => {
@@ -1342,62 +1337,16 @@ function App() {
 
     setInputText("");
     setLoading(true);
-    setStreamProgress(0);
-    setActiveStageIndex(1);
-
-    setThinkingStep("กำลังเริ่มอ่านข้อมูลและสร้างโครงสร้างวิเคราะห์...");
-
-    const streamingAssistantId = `stream-${Math.random().toString(36).substring(7)}`;
-    let streamedText = "";
-    const streamAssistant = (patch: Partial<Message>) => {
-      setSessions((previous) => previous.map((session) => {
-        if (session.id !== currentSessionId) return session;
-        return {
-          ...session,
-          messages: session.messages.map((message) =>
-            message.id === streamingAssistantId ? { ...message, ...patch } : message
-          ),
-        };
-      }));
-    };
 
     try {
-      let finalData: any = null;
-
-      const streamingMessage: Message = {
-        id: streamingAssistantId,
-        role: "assistant",
-        content: "",
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      };
-      setSessions((previous) => previous.map((session) =>
-        session.id === currentSessionId
-          ? { ...session, messages: [...session.messages, streamingMessage] }
-          : session
-      ));
-
-      await analyzeStream(textToSend, (update) => {
-        if (update.type === "progress" || update.type === "heartbeat") {
-          const stageInfo = STAGE_TRANSLATIONS[update.stage];
-          setStreamProgress(Math.round((update.index / update.total) * 100));
-          setActiveStageIndex(update.index);
-          setThinkingStep(`${update.index}. ${stageInfo?.en || update.stage} · ${update.detail}`);
-          return;
-        }
-        if (update.type === "delta") {
-          streamedText += update.text;
-          streamAssistant({ content: streamedText });
-          return;
-        }
-        if (update.type === "result") {
-          finalData = update.data;
-        }
-      }, llmProvider, llmModel, tone, deepReasoning);
-
-      const data = finalData;
+      const data = await analyze(textToSend, llmProvider, llmModel, tone, deepReasoning);
       if (!data) throw new Error("ไม่ได้รับผลลัพธ์จากการวิเคราะห์");
-      streamAssistant({
-        content: data.response || streamedText,
+
+      const assistantMessage: Message = {
+        id: `msg-${Math.random().toString(36).substring(7)}`,
+        role: "assistant",
+        content: data.response || "",
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         pcaState: {
           notes: data.notes || [],
           observations: data.observations || [],
@@ -1424,11 +1373,14 @@ function App() {
           start_time: data.start_time,
           end_time: data.end_time,
         },
-      });
+      };
+      setSessions((previous) => previous.map((session) =>
+        session.id === currentSessionId
+          ? { ...session, messages: [...session.messages, assistantMessage] }
+          : session
+      ));
       setExpandedTraceMsgId(null);
       setLoading(false);
-      setThinkingStep("");
-      setStreamProgress(100);
       fetchMemories();
 
       try {
@@ -1456,13 +1408,17 @@ function App() {
 
     } catch (err: any) {
       console.error(err);
-      
-      streamAssistant({
-        content: `ขออภัยครับ การวิเคราะห์หยุดลงระหว่างทาง: ${err.message || "ไม่สามารถเชื่อมต่อ API ได้"}\n\nกรุณาลองใหม่อีกครั้งครับ`,
-      });
+      setSessions((previous) => previous.map((session) => {
+        if (session.id !== currentSessionId) return session;
+        const errorMessage: Message = {
+          id: `err-${Math.random().toString(36).substring(7)}`,
+          role: "assistant",
+          content: `ขออภัยครับ การวิเคราะห์ล้มเหลว: ${err.message || "ไม่สามารถเชื่อมต่อ API ได้"}\n\nกรุณาลองใหม่อีกครั้งครับ`,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        };
+        return { ...session, messages: [...session.messages, errorMessage] };
+      }));
       setLoading(false);
-      setThinkingStep("");
-      setStreamProgress(0);
     }
   };
 
@@ -3044,18 +3000,13 @@ function App() {
                 })}
               </AnimatePresence>
 
-              {/* Minimal live status: details remain out of the conversation surface. */}
+              {/* Loading indicator */}
               {loading && (
                 <div className={`mx-auto flex w-full max-w-3xl items-center gap-2 px-1 py-2 text-[11px] ${
                   isDarkMode ? "text-gray-500" : "text-gray-400"
                 }`}>
                   <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-pulse shrink-0" />
-                  <span className="truncate">
-                    {thinkingStep
-                      ? thinkingStep.replace(/^\d+\.\s*/, "")
-                      : "กำลังเริ่มวิเคราะห์…"}
-                  </span>
-                  <span className="ml-auto font-mono tabular-nums">{streamProgress}%</span>
+                  <span className="truncate">กำลังวิเคราะห์…</span>
                 </div>
               )}
 
