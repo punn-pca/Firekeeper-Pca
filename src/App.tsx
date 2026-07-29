@@ -2301,8 +2301,8 @@ function App() {
                                 </div>
                               )}
 
-                              {/* 3. Deep PCA Analysis & Governance Details (Collapsible: ซ่อนไว้ก่อน กดดูทีหลัง) */}
-                              {message.pcaState && (
+                              {/* Full PCA details stay in the exported report, not in the chat. */}
+                              {false && message.pcaState && (
                                 <div className={`rounded-xl border overflow-hidden transition-all duration-300 mt-3 ${
                                   isDarkMode ? "bg-[#151516] border-[#2d2f31]" : "bg-gray-50/50 border-gray-200"
                                 }`}>
@@ -2695,8 +2695,9 @@ function App() {
                           return null;
                         })()}
 
-                        {/* Interactive Clickable Suggestions/Quick Actions */}
-                        {!isUser && (
+                        {/* Interactive suggestions are kept out of the clean chat view.
+                            The full response remains available in exported reports. */}
+                        {false && !isUser && (
                           (() => {
                             const proposedOptions = extractProposedOptions(message.content);
                             if (proposedOptions.length === 0) return null;
@@ -2728,8 +2729,8 @@ function App() {
                           })()
                         )}
 
-                        {/* Cognitive Orchestration Layer: Reasoning Graph, Memory Trace & Strategy Selection */}
-                        {!isUser && message.pcaState && (
+                        {/* Cognitive Orchestration Layer: report-only detail */}
+                        {false && !isUser && message.pcaState && (
                           <CognitiveOrchestrationView
                             reasoningGraph={message.pcaState.reasoning_graph}
                             strategySelection={message.pcaState.strategy_selection}
@@ -2738,8 +2739,8 @@ function App() {
                           />
                         )}
 
-                        {/* Cognitive DNA Trace accordion panels with grouped categorization */}
-                        {!isUser && message.pcaState && (
+                        {/* Cognitive DNA Trace: report-only detail */}
+                        {false && !isUser && message.pcaState && (
                           <div className={`mt-5 pt-3 border-t ${isDarkMode ? "border-[#2d2f31]" : "border-gray-100"}`}>
                             {expandedTraceMsgId !== message.id ? (
                               <div className="flex justify-start">
@@ -3012,8 +3013,8 @@ function App() {
                           </div>
                         )}
 
-                        {/* Supplementary Data Callout for Assistant Messages */}
-                        {!isUser && (
+                        {/* Supplementary questionnaire callout is intentionally hidden from the clean chat. */}
+                        {false && !isUser && (
                           <div className={`p-4 rounded-xl border mt-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm ${
                             isDarkMode ? "bg-[#18191b] border-[#2d2f31]" : "bg-orange-50/50 border-orange-200/80"
                           }`}>
@@ -3043,19 +3044,14 @@ function App() {
                 })}
               </AnimatePresence>
 
-              {/* Animated PCA 12-Stage Circular Ring & Timeline Progress Display */}
+              {/* Minimal live status: details remain out of the conversation surface. */}
               {loading && (
-                <div className="space-y-2 w-full max-w-full">
-                  <div className="flex justify-start w-full">
-                    <div className="w-full max-w-3xl">
-                      <ThinkingStepProgress
-                        thinkingStep={thinkingStep}
-                        streamProgress={streamProgress}
-                        activeStageIndex={activeStageIndex}
-                        isDarkMode={isDarkMode}
-                      />
-                    </div>
-                  </div>
+                <div className={`mx-auto flex w-full max-w-3xl items-center gap-2 px-1 py-2 text-[11px] ${
+                  isDarkMode ? "text-gray-500" : "text-gray-400"
+                }`}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-pulse shrink-0" />
+                  <span className="truncate">กำลังวิเคราะห์…</span>
+                  <span className="ml-auto font-mono tabular-nums">{streamProgress}%</span>
                 </div>
               )}
 
