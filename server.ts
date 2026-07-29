@@ -8,7 +8,7 @@ import { UserStore } from "./src/backend/user_store";
 
 async function startServer() {
   const app = express();
-  const PORT = parseInt(process.env.PORT || "3000", 10);
+  const PORT = parseInt(process.env.PORT || "5000", 10);
 
   // Shared persistent Memory Engine to accumulate learned insights across sessions
   const sharedMemory = new MemoryEngine();
