@@ -98,8 +98,8 @@ export class Orchestrator {
     
     this._observe(state);
     this._stageDone(CognitiveStage.OBSERVATION, `พบข้อมูลนำเข้า ${state.observations.length} รายการ และตรวจภาษาเป็น ${state.language === "th" ? "ไทย" : "อังกฤษ"}`);
-    await this._understand(state);                  // Step 1: Gemini Semantic Extraction
-    this._stageDone(CognitiveStage.UNDERSTANDING, `[ขั้นตอนที่ 1/2: Gemini] สกัดเจตนาและบริบท: ${state.understanding.slice(0, 160)}`);
+    await this._understand(state);                  // Step 1: configured provider semantic extraction
+    this._stageDone(CognitiveStage.UNDERSTANDING, `[ขั้นตอนที่ 1/2: ${this.provider}] สกัดเจตนาและบริบท: ${state.understanding.slice(0, 160)}`);
     this._identify_purpose(state);
     this._stageDone(CognitiveStage.PURPOSE, `กำหนดวัตถุประสงค์และข้อจำกัดแล้ว ${state.constraints.length} รายการ`);
     this._retrieve_memory(state);
@@ -111,7 +111,7 @@ export class Orchestrator {
     } else {
       state.record(CognitiveStage.HYPOTHESIS, {
         hypotheses: state.hypotheses,
-        source: "from_gemini_step1",
+        source: `from_${this.provider}_step1`,
       });
     }
     this._stageDone(CognitiveStage.HYPOTHESIS, `สร้างสมมติฐานที่ตรวจสอบได้ ${state.hypotheses.length} ข้อ`);
@@ -158,26 +158,18 @@ export class Orchestrator {
   }
 
   private async _understand(state: CognitiveState): Promise<void> {
-    // STEP 1 (Sequential Pipeline Step 1/2): Gemini Semantic Extraction
+    // STEP 1 (Sequential Pipeline Step 1/2): configured provider semantic extraction
     if (this.useLLM && state.user_input.trim().length > 0) {
-      let extraction = await this._callGeminiJson(
+      const extraction = await this._callLLMJson(
         state,
         this._extractionPrompt(state),
-        "Step 1: Gemini Semantic Extraction"
+        `Step 1: ${this.provider} Semantic Extraction`
       );
-      if (!extraction) {
-        state.notes.push("Step 1 Gemini not available/failed. Attempting OpenAI fallback for Step 1.");
-        extraction = await this._callOpenAIJson(
-          state,
-          this._extractionPrompt(state),
-          "Step 1 Fallback: OpenAI Semantic Extraction"
-        );
-      }
       if (extraction && this._applyExtraction(state, extraction)) {
         state.record(CognitiveStage.UNDERSTANDING, {
           understanding: state.understanding,
           extraction,
-          step_info: "Step 1/2: Gemini Semantic Extraction Completed",
+          step_info: `Step 1/2: ${this.provider} Semantic Extraction Completed`,
         });
         return;
       }
@@ -386,22 +378,14 @@ export class Orchestrator {
   }
 
   private async _evaluate_evidence(state: CognitiveState): Promise<void> {
-    // STEP 2 (Sequential Pipeline Step 2/2): OpenAI Evidence Evaluation & Critique
-    // Takes Gemini's Step 1 extraction as grounded context
+    // STEP 2 (Sequential Pipeline Step 2/2): configured provider evidence evaluation
+    // Takes Step 1 extraction as grounded context
     if (this.useLLM && state.user_input.trim().length > 0 && (state as any).pcaState?._extraction) {
-      let analysis = await this._callOpenAIJson(
+      const analysis = await this._callLLMJson(
         state,
         this._analysisPrompt(state, (state as any).pcaState._extraction),
-        "Step 2: OpenAI Evidence Audit & Critique"
+        `Step 2: ${this.provider} Evidence Audit & Critique`
       );
-      if (!analysis) {
-        state.notes.push("Step 2 OpenAI not available/failed. Attempting Gemini fallback for Step 2.");
-        analysis = await this._callGeminiJson(
-          state,
-          this._analysisPrompt(state, (state as any).pcaState._extraction),
-          "Step 2 Fallback: Gemini Evidence Audit & Critique"
-        );
-      }
       if (analysis && this._applyAnalysis(state, analysis)) {
         state.record(CognitiveStage.EVIDENCE_EVALUATION, {
           evaluation: (state as any).pcaState._evidence || "",
@@ -882,7 +866,7 @@ export class Orchestrator {
               const content = resData.choices?.[0]?.message?.content;
               if (content) {
                 state.response = processResponseText(content);
-                source = `Sequential Pipeline (Step 1: Gemini 2.5 Flash ➔ Step 2: OpenAI ${modelName})`;
+                source = `OpenAI (${modelName})`;
                 success = true;
                 state.response_source = "openai";
               } else {
@@ -1339,9 +1323,17 @@ export class Orchestrator {
   }
 
   private async _callLLMJson(state: CognitiveState, prompt: string, label: string): Promise<any | null> {
-    const geminiRes = await this._callGeminiJson(state, prompt, label);
-    if (geminiRes) return geminiRes;
-    return await this._callOpenAIJson(state, prompt, label);
+    // Respect the configured provider. Previously every structured stage tried
+    // Use only the provider selected in the application configuration.
+    // That made OpenAI-only setups fail or produce misleading provider traces.
+    if (this.provider === "openai") {
+      return await this._callOpenAIJson(state, prompt, label);
+    }
+    if (this.provider === "ollama") {
+      state.notes.push(`${label}: Ollama does not support this structured JSON stage; using deterministic stage logic.`);
+      return null;
+    }
+    return await this._callGeminiJson(state, prompt, label);
   }
 
   private _parseJsonFromResponse(text: string): any | null {

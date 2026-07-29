@@ -13,3 +13,4 @@
 - [Real stage progress](real-stage-progress.md) — emit progress from completed orchestrator stages with concrete results; heartbeat only while the current stage is pending.
 - [Cloud failure transparency](cloud-failure-transparency.md) — propagate the actual LLM source and failure reason; never silently disguise deterministic fallback as a cloud result.
 - [LLM timeout budget](llm-timeout-budget.md) — final Thai synthesis needs a longer bounded timeout than structured extraction/analysis calls.
+- [Configured provider isolation](configured-provider-isolation.md) — structured and final LLM stages must use only the provider selected in config; never silently cross-fallback.

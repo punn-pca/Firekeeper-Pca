@@ -57,7 +57,9 @@ export const ThinkingStepProgress: React.FC<ThinkingStepProgressProps> = ({
   activeStageIndex = 1,
   isDarkMode,
 }) => {
-  const [showTimeline, setShowTimeline] = useState<boolean>(true);
+  // Keep the live status useful without taking over the conversation.
+  // The detailed 12-stage timeline remains available on demand.
+  const [showTimeline, setShowTimeline] = useState<boolean>(false);
 
   // Derive current stage from activeStageIndex or parsing thinkingStep
   let currentStageNum = activeStageIndex;
@@ -80,7 +82,7 @@ export const ThinkingStepProgress: React.FC<ThinkingStepProgressProps> = ({
   }
 
   return (
-    <div className={`w-full rounded-2xl p-4 sm:p-5 border transition-all duration-300 shadow-xl overflow-hidden space-y-4 ${
+    <div className={`w-full rounded-xl p-3 sm:p-4 border transition-all duration-300 shadow-md overflow-hidden space-y-3 ${
       isDarkMode 
         ? "bg-[#18191b] border-[#2d2f31] text-white" 
         : "bg-white border-gray-300 text-gray-900 shadow-orange-500/5"
@@ -97,10 +99,10 @@ export const ThinkingStepProgress: React.FC<ThinkingStepProgressProps> = ({
               isDarkMode ? "text-orange-400" : "text-orange-600 font-extrabold"
             }`}>
               <Brain className="w-3.5 h-3.5 text-orange-500" />
-              <span>PCA 12-Stage Cognitive Execution Ring</span>
+            <span>กำลังวิเคราะห์แบบเรียลไทม์</span>
             </div>
             <p className={`text-[11px] font-bold ${isDarkMode ? "text-gray-300" : "text-gray-900"}`}>
-              กำลังประมวลผลกระบวนการคิดเชิงปัญญา 12 ขั้นตอนอย่างสมบูรณ์
+              ขั้นตอนที่ {currentStageNum} จาก 12 · {activeStageObj.en}
             </p>
           </div>
         </div>
@@ -283,7 +285,7 @@ export const ThinkingStepProgress: React.FC<ThinkingStepProgressProps> = ({
             {/* Stream Bar */}
             <div className="space-y-1.5 mt-3">
               <div className="flex justify-between text-[11px] font-bold">
-                <span className={isDarkMode ? "text-gray-300" : "text-gray-900"}>กำลังประมวลผลคำตอบ (Real-time Stream):</span>
+                <span className={isDarkMode ? "text-gray-300" : "text-gray-900"}>ความคืบหน้า</span>
                 <span className="text-orange-500 font-mono font-black">{streamProgress}%</span>
               </div>
               <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? "bg-[#282a2d]" : "bg-gray-200"}`}>
