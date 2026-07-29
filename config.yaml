@@ -1,0 +1,17 @@
+# PCA Cognitive DNA Configuration
+# This file controls the behavior of the prototype without changing code.
+
+llm:
+  provider: openai
+  model: gpt-4o-mini
+  temperature: 0.7
+  max_tokens: 2500
+  prompt_max_chars: 4000
+
+memory:
+  vector_search: false
+  embedding_model: all-MiniLM-L6-v2
+
+governance:
+  firekeeper_mode: strict
+  human_agency_required: true

@@ -1,0 +1,26 @@
+{
+  "users": [
+    {
+      "id": "usr_default_01",
+      "email": "khung.kriangkrai@gmail.com",
+      "name": "กรีธา เกรียงไกร (Strategic Architect)",
+      "role": "architect",
+      "avatarUrl": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "createdAt": "2026-07-27T04:12:01.175Z",
+      "lastLoginAt": "2026-07-27T04:26:20.892Z",
+      "preferences": {
+        "theme": "dark",
+        "defaultTone": "Formal Architect",
+        "deepReasoningDefault": true
+      },
+      "personalContext": "สถาปนิกยุทธศาสตร์องค์กร ให้ความสำคัญกับความมั่นคงทางเทคโนโลยี สถาปัตยกรรมระดับซอฟต์แวร์ และการกำกับดูแลความเสี่ยง (Governance & Security Focus)",
+      "tier": "ultimate",
+      "tokensUsedThisMonth": 1251,
+      "monthlyResetAt": "2026-08-01T00:00:00.000Z",
+      "tierUpdatedAt": "2026-07-28T12:44:40.453Z"
+    }
+  ],
+  "passwords": {
+    "khung.kriangkrai@gmail.com": "pca123456"
+  }
+}
