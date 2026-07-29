@@ -82,7 +82,7 @@ export class Orchestrator {
   private async _fetchWithTimeout(
     url: string,
     init: RequestInit,
-    timeoutMs = 45000,
+    timeoutMs = 20000,
   ): Promise<Response> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -550,7 +550,9 @@ export class Orchestrator {
       .map((h: any) => String(h?.claim || "").trim())
       .filter(Boolean)
       .slice(0, 3);
-    const labels = ["ทางเลือก A", "ทางเลือก B", "ทางเลือก C"];
+    const namedOptions: string[] = (state as any).pcaState?._namedOptions || [];
+    const genericLabels = ["ทางเลือก A", "ทางเลือก B", "ทางเลือก C"];
+    const labels = genericLabels.map((generic, index) => namedOptions[index] || generic);
     const benefitFallback = [
       "เริ่มจากขอบเขตเล็ก ลดความเสี่ยงก่อนขยายผล",
       "สมดุลความเร็วกับผลกระทบระยะกลาง",
@@ -576,7 +578,11 @@ export class Orchestrator {
     state.decision_scorecard = rows;
 
     const raw = Math.min(0.92, Math.max(0.5, state.confidence + 0.08));
-    const penalty = Math.min(0.25, state.critique.length * 0.03 + state.uncertainty.length * 0.02);
+    const noCorroboratingEvidence = state.memories.length === 0;
+    // Proportional to the evidence gap: no corroborating memory at all is penalized much harder
+    // than a normal critique-point deduction, since an unsupported claim shouldn't retain near-raw confidence.
+    const evidenceGapPenalty = noCorroboratingEvidence ? Math.max(0.18, raw - 0.60) : 0;
+    const penalty = Math.min(0.4, state.critique.length * 0.03 + state.uncertainty.length * 0.02 + evidenceGapPenalty);
     const alignment = Math.min(0.12, state.memories.length > 0 ? 0.08 : 0.04);
     const final = Math.max(0.4, Math.min(0.95, Number((raw - penalty + alignment).toFixed(2))));
     state.confidence = final;
@@ -588,7 +594,8 @@ export class Orchestrator {
       formula: "Raw – Penalty + Alignment = Final",
       basis: [
         `Raw: หลักฐานและการสกัดสาระ ${hypotheses.length} สมมติฐาน`,
-        `Penalty: ${state.critique.length} จุดวิพากษ์ และ ${state.uncertainty.length} ข้อไม่แน่นอน`,
+        `Penalty: ${state.critique.length} จุดวิพากษ์ และ ${state.uncertainty.length} ข้อไม่แน่นอน` +
+          (noCorroboratingEvidence ? ` + หักเพิ่มเนื่องจากไม่มีความทรงจำหรือหลักฐานยืนยัน (Evidence Gap Penalty)` : ""),
         `Alignment: ${state.memories.length > 0 ? "มีบริบทจากความทรงจำที่เกี่ยวข้อง" : "ยึดข้อจำกัดและเป้าหมายของผู้ใช้"}`,
       ],
     };
@@ -868,7 +875,7 @@ export class Orchestrator {
                 temperature: this.temperature,
                 max_tokens: maxTokensCap,
               }),
-            }, 45000);
+            }, 20000);
 
             if (response.ok) {
               const resData = await response.json() as any;
@@ -906,7 +913,7 @@ export class Orchestrator {
           }
         } catch (error: any) {
           const reason = error?.name === "AbortError"
-            ? "OpenAI ใช้เวลาตอบเกิน 45 วินาที"
+            ? "OpenAI ใช้เวลาตอบเกิน 20 วินาที"
             : `เชื่อมต่อ OpenAI ไม่สำเร็จ: ${error?.message || String(error)}`;
           state.notes.push(reason);
           cloudFailures.push(reason);
@@ -921,13 +928,14 @@ export class Orchestrator {
           const ai = new GoogleGenAI({ apiKey: geminiKeyToUse });
           const promptText = this._communicationPrompt(state);
 
+          const geminiModel = process.env.GEMINI_MODEL || "gemini-flash-latest";
           const timeoutPromise = new Promise<null>((_, reject) => 
-            setTimeout(() => reject(new Error("Gemini API ใช้เวลาตอบเกิน 45 วินาที")), 45000)
+            setTimeout(() => reject(new Error("Gemini API ใช้เวลาตอบเกิน 20 วินาที")), 20000)
           );
 
           const generatePromise = (async () => {
             const response = await ai.models.generateContent({
-              model: "gemini-2.5-flash",
+              model: geminiModel,
               contents: promptText,
               config: {
                 temperature: this.temperature,
@@ -941,7 +949,7 @@ export class Orchestrator {
 
           if (response && response.text) {
             state.response = processResponseText(response.text);
-            source = "gemini (gemini-2.5-flash)";
+            source = `gemini (${geminiModel})`;
             success = true;
             state.response_source = "gemini";
             const promptEst = Math.ceil(promptText.length / 4);
@@ -954,7 +962,7 @@ export class Orchestrator {
             };
           }
         } catch (error: any) {
-          const reason = `Gemini connection failed: ${error?.message || String(error)}`;
+          const reason = `[internal] Gemini connection failed: ${error?.message || String(error)}`;
           state.notes.push(reason);
           cloudFailures.push(reason);
         }
@@ -1011,11 +1019,17 @@ export class Orchestrator {
       nextVerification = "แนะนำให้เริ่มทดลองทำในสเกลเล็กๆ ดูก่อนเพื่อเช็คผลตอบรับจริง ก่อนที่จะตัดสินใจครั้งใหญ่ครับ";
     }
 
+    // Formal Architect / enterprise tone: drop casual sentence-final particles (ครับ/ค่ะ/นะ)
+    // so the reflection reads consistently formal, matching the rest of a compliance report.
+    const useFormalTone = this.tone === "Formal Architect";
+    const formalize = (text: string): string =>
+      useFormalTone ? text.replace(/\s*(ครับ|ค่ะ|นะครับ|น้า|นะ)\s*(?=[.!?]?$)/gu, "").trim() : text;
+
     state.reflection = [
-      `แก่นสะท้อนคิด: ${reflectionCore}`,
-      `ข้อจำกัดการวิเคราะห์: ${limitation}`,
-      `จุดอ่อนและส่วนที่ไม่แน่ใจ: ${uncertaintyPoint}`,
-      `แนวทางยกระดับเหตุผล: ${nextVerification}`
+      `แก่นสะท้อนคิด: ${formalize(reflectionCore)}`,
+      `ข้อจำกัดการวิเคราะห์: ${formalize(limitation)}`,
+      `จุดอ่อนและส่วนที่ไม่แน่ใจ: ${formalize(uncertaintyPoint)}`,
+      `แนวทางยกระดับเหตุผล: ${formalize(nextVerification)}`
     ];
     
     state.record(CognitiveStage.REFLECTION, { reflection: [...state.reflection] });
@@ -1084,6 +1098,7 @@ export class Orchestrator {
         "{\n" +
         '  "intent_category": "philosophy|ai|verification|decision|comparison|analysis|other",\n' +
         '  "key_concepts": ["สารัตถ/โดเมนที่เกี่ยวข้อง 1", "สารัตถ/โดเมนที่เกี่ยวข้อง 2", "สารัตถ/โดเมนที่เกี่ยวข้อง 3"],\n' +
+        '  "named_options": ["ชื่อทางเลือกที่เจาะจงตามที่ผู้ใช้ระบุ เช่น ชื่อประเทศ/สถานที่/ผลิตภัณฑ์ (ถ้ามี ไม่งั้นส่ง [])"],\n' +
         '  "user_intent": "สิ่งที่ผู้ใช้ต้องการให้ช่วย (เขียนใหม่ ไม่ย้ำคำถาม)",\n' +
         '  "hypotheses": [\n' +
         '    {"claim": "ข้อสมมติฐานเชิงเนื้อหาที่ 1 (อาจผิดได้)"},\n' +
@@ -1105,6 +1120,7 @@ export class Orchestrator {
       "{\n" +
       '  "intent_category": "philosophy|ai|verification|decision|comparison|analysis|other",\n' +
       '  "key_concepts": ["substantive term/entity 1", "substantive term/entity 2", "substantive term/entity 3"],\n' +
+      '  "named_options": ["concrete option names the user actually mentioned, e.g. country/place/product names (empty [] if none)"],\n' +
       '  "user_intent": "what help the user actually wants (rephrased, not echoed)",\n' +
       '  "hypotheses": [\n' +
       '    {"claim": "falsifiable substantive hypothesis 1"},\n' +
@@ -1176,6 +1192,10 @@ export class Orchestrator {
 
     (state as any).pcaState = (state as any).pcaState || {};
     (state as any).pcaState._extraction = extraction;
+    const namedOptions = Array.isArray(extraction.named_options)
+      ? extraction.named_options.map((o: any) => String(o || "").trim()).filter(Boolean)
+      : [];
+    (state as any).pcaState._namedOptions = namedOptions;
     state.notes.push(`Extraction: ${extraction.intent_category || "other"}, ${extraction.key_concepts?.length || 0} concepts, ${hypotheses.length} hypotheses.`);
     return true;
   }
@@ -1208,38 +1228,55 @@ export class Orchestrator {
       state.notes.push(`[Step 1: Gemini] GEMINI_API_KEY is not configured.`);
       return null;
     }
-    try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({ apiKey });
 
-      const timeoutPromise = new Promise<null>((_, reject) => 
-        setTimeout(() => reject(new Error("Gemini API call timed out after 45 seconds")), 45000)
-      );
+    const modelsToTry = [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+      .filter((m, i, arr) => arr.indexOf(m) === i);
 
-      const generatePromise = (async () => {
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
-          contents: prompt,
-          config: {
-            responseMimeType: "application/json",
-            temperature: 0.3,
-          },
-        });
-        if (response.text) {
-          const parsed = this._parseJsonFromResponse(response.text);
-          if (parsed) {
-            state.notes.push(`${label}: Gemini 2.5 Flash JSON extracted successfully.`);
-            return parsed;
+    let lastErr: any = null;
+    for (const modelName of modelsToTry) {
+      try {
+        const { GoogleGenAI } = await import("@google/genai");
+        const ai = new GoogleGenAI({ apiKey });
+
+        const timeoutPromise = new Promise<null>((_, reject) =>
+          setTimeout(() => reject(new Error("Gemini API call timed out after 20 seconds")), 20000)
+        );
+
+        const generatePromise = (async () => {
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: prompt,
+            config: {
+              responseMimeType: "application/json",
+              temperature: 0.3,
+            },
+          });
+          if (response.text) {
+            const parsed = this._parseJsonFromResponse(response.text);
+            if (parsed) {
+              state.notes.push(`${label}: Gemini (${modelName}) JSON extracted successfully.`);
+              return parsed;
+            }
           }
-        }
-        return null;
-      })();
+          return null;
+        })();
 
-      return await Promise.race([generatePromise, timeoutPromise]);
-    } catch (geminiErr: any) {
-      state.notes.push(`${label} Gemini error: ${geminiErr?.message || String(geminiErr)}`);
-      return null;
+        const result = await Promise.race([generatePromise, timeoutPromise]);
+        if (result) return result;
+      } catch (geminiErr: any) {
+        lastErr = geminiErr;
+        const isModelUnavailable = /404|not found|no longer available/i.test(String(geminiErr?.message || geminiErr));
+        // Internal diagnostic note only — never the raw provider error text, since that
+        // string (with model names/HTTP codes) is what previously leaked into the
+        // executive-facing report. If another candidate model exists, try it silently.
+        state.notes.push(`[internal] ${label}: model "${modelName}" unavailable, trying next fallback.`);
+        if (!isModelUnavailable) break; // non-availability errors (auth, network) won't be fixed by switching models
+      }
     }
+    if (lastErr) {
+      state.notes.push(`[internal] ${label}: Gemini unavailable after trying ${modelsToTry.length} model(s); falling back to OpenAI.`);
+    }
+    return null;
   }
 
   private async _callOpenAIJson(state: CognitiveState, prompt: string, label: string): Promise<any | null> {
@@ -1266,7 +1303,7 @@ export class Orchestrator {
           max_tokens: 1200,
           response_format: { type: "json_object" },
         }),
-      }, 45000); // 45s timeout
+      }, 20000); // 20s timeout
 
       if (!response.ok) {
         const errBody = await response.text().catch(() => "");

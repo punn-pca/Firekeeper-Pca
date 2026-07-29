@@ -3,6 +3,7 @@ import { CognitiveStage } from "./cognitive_dna";
 export interface TraceEntry {
   stage: string;
   timestamp: string;
+  duration_ms?: number;
   output: Record<string, any>;
 }
 

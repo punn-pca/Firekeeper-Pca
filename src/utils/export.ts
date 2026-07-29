@@ -14,7 +14,7 @@ export interface Message {
     reflection: string[];
     learning: string[];
     agency_checks: string[];
-    trace: Array<{ stage: string; timestamp: string; output: Record<string, any> }>;
+    trace: Array<{ stage: string; timestamp: string; duration_ms?: number; output: Record<string, any> }>;
     reasoning_graph?: any;
     strategy_selection?: any;
     memory_traces?: any[];
@@ -134,26 +134,32 @@ export const generateMarkdown = (session: ChatSession): string => {
         if (msg.pcaState.purpose) { md += `- Purpose: ${msg.pcaState.purpose}\n`; }
         md += `\n`;
         
-        // Memory Vault — only if produced memories (skipped when empty)
-        const memoryStage = msg.pcaState.trace?.find(t => t.stage === 'memory');
-        if (memoryStage?.output?.memories) {
+        // Memory Vault — always shown; explicit placeholder when no memories retrieved
+        {
+          const memoryStage = msg.pcaState.trace?.find(t => t.stage === 'memory');
+          const list = memoryStage?.output?.memories;
+          const hasMemories = Array.isArray(list) ? list.length > 0 : !!list;
           md += `**บริบทจากคลังความจำ:**\n`;
-          const list = memoryStage.output.memories;
-          if (Array.isArray(list)) {
-            list.slice(0, 5).forEach((m: any) => { md += `- [${m.layer || 'memory'}] ${m.content}\n`; });
+          if (hasMemories) {
+            if (Array.isArray(list)) {
+              list.slice(0, 5).forEach((m: any) => { md += `- [${m.layer || 'memory'}] ${m.content}\n`; });
+            } else {
+              md += `- ${list}\n`;
+            }
           } else {
-            md += `- ${list}\n`;
+            md += `- ไม่พบความทรงจำเดิมที่สอดคล้องกับบริบทนี้ (No corroborating memory retrieved for this decision context)\n`;
           }
           md += `\n`;
         }
         
         // Merged: Evidence + Counter-Evidence — single table (not separate stages)
-        const evidenceB1 = msg.pcaState.observations?.[0];
+        const evidenceStage = msg.pcaState.trace?.find(t => t.stage === 'evidence_evaluation');
+        const evidenceB1 = evidenceStage?.output?.evaluation || evidenceStage?.output?.evidence_assessment;
         const evidenceB2 = msg.pcaState.critique?.[0];
         if (evidenceB1 || evidenceB2) {
           md += `**หลักฐาน & ข้อโต้แย้ง (Evidence + Counter-Evidence):**\n\n`;
           md += `| สนับสนุน | โต้แย้ง |\n| :--- | :--- |\n`;
-          md += `| ${evidenceB1 || 'ไม่มี'} | ${evidenceB2 || 'ไม่มี'} |\n\n`;
+          md += `| ${evidenceB1 || 'ยังไม่มีหลักฐานภายนอกที่ยืนยันได้ในขั้นตอนนี้'} | ${evidenceB2 || 'ไม่มี'} |\n\n`;
         }
         
         // Additional critique items beyond the first used above
@@ -176,8 +182,10 @@ export const generateMarkdown = (session: ChatSession): string => {
         // Trace — trimmed to 3–5 lines max
         if (msg.pcaState.trace?.length) {
           md += `**⏱️ Trace (สรุป ${Math.min(msg.pcaState.trace.length, 5)}/${msg.pcaState.trace.length} ขั้น):**\n`;
-          msg.pcaState.trace.slice(0, 5).forEach(t => {
-            const dur = t.duration_ms ? (t.duration_ms / 1000).toFixed(2) + 's' : '-';
+          const traceSlice = msg.pcaState.trace.slice(0, 5);
+          traceSlice.forEach((t, i) => {
+            const durationMs = t.duration_ms ?? (i > 0 ? new Date(t.timestamp).getTime() - new Date(traceSlice[i - 1].timestamp).getTime() : null);
+            const dur = durationMs != null && durationMs >= 0 ? (durationMs / 1000).toFixed(2) + 's' : 'completed';
             md += `- ${t.stage}: ${dur}\n`;
           });
           md += `\n`;
@@ -711,7 +719,10 @@ export const generateHTML = (session: ChatSession): string => {
                   </div>
                   <h5 class="text-[11px] font-bold text-amber-300 print:text-amber-900">Assumption B (สมมติฐานขนาน)</h5>
                   <div class="text-[9.5px] text-gray-300 print:text-slate-800 leading-relaxed">
-                    ${formatMarkdownForHTML(msg.pcaState.notes?.[0] || 'ทางเลือกเพื่อถ่วงน้ำหนักความเสี่ยงและตรวจสอบจุดโหว่')}
+                    ${formatMarkdownForHTML(
+                      msg.pcaState.notes?.find(n => !/^\[internal\]|error|failed|HTTP \d|not configured|timed out/i.test(n))
+                      || 'ทางเลือกเพื่อถ่วงน้ำหนักความเสี่ยงและตรวจสอบจุดโหว่'
+                    )}
                   </div>
                 </div>
               </div>
@@ -863,46 +874,47 @@ export const generateHTML = (session: ChatSession): string => {
             <div class="bg-[#111213] border border-gray-800/80 p-3 rounded-lg print-card space-y-1.5">
               <div class="font-bold text-orange-400 flex items-center justify-between text-xs border-b border-orange-500/20 pb-1">
                 <span>🎯 บริบท & เป้าหมาย (Observation + Understanding + Purpose)</span>
-                <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Step 1/4</span>
+                <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Phase 1/4 (Stages 1-3)</span>
               </div>
               ${msg.pcaState.observations?.length ? `<ul class="list-disc pl-4 text-[11px] text-gray-300 print:text-slate-800 space-y-0.5">${msg.pcaState.observations.map(i => `<li>${formatMarkdownForHTML(i)}</li>`).join('')}</ul>` : ''}
               ${msg.pcaState.understanding ? `<div class="text-[11px] text-gray-300 print:text-slate-800 leading-relaxed">${formatMarkdownForHTML(msg.pcaState.understanding)}</div>` : ''}
               ${msg.pcaState.purpose ? `<div class="text-[11px] font-semibold text-purple-300 print:text-purple-900 pt-1 border-t border-gray-800/40 print:border-slate-200">Purpose: ${formatMarkdownForHTML(msg.pcaState.purpose)}</div>` : ''}
             </div>
 
-            <!-- 📚 Memory Vault — only if produced memories -->
+            <!-- 📚 Memory Vault — always shown; explicit placeholder when no memories retrieved -->
             ${(() => {
               const memoryStage = msg.pcaState.trace?.find(t => t.stage === 'memory');
-              if (memoryStage?.output?.memories) {
-                const list = memoryStage.output.memories;
-                const items = Array.isArray(list)
-                  ? list.slice(0, 5).map((m: any) => `<li><span class="text-orange-400 font-semibold">[${m.layer || 'memory'}]</span> ${formatMarkdownForHTML(m.content)}</li>`).join('')
-                  : `<li>${formatMarkdownForHTML(list)}</li>`;
-                return `<div class="bg-[#111213] border border-gray-800/80 p-3 rounded-lg print-card space-y-1">
-                  <div class="font-bold text-amber-400 flex items-center justify-between text-xs border-b border-amber-500/20 pb-1">
-                    <span>📚 บริบทจากคลังความจำ (Memory Vault)</span>
-                    <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Step 2/4</span>
-                  </div>
-                  <ul class="list-disc pl-4 text-[11px] text-gray-300 print:text-slate-800 space-y-0.5">${items}</ul>
-                </div>`;
-              }
-              return '';
+              const list = memoryStage?.output?.memories;
+              const hasMemories = Array.isArray(list) ? list.length > 0 : !!list;
+              const items = hasMemories
+                ? (Array.isArray(list)
+                    ? list.slice(0, 5).map((m: any) => `<li><span class="text-orange-400 font-semibold">[${m.layer || 'memory'}]</span> ${formatMarkdownForHTML(m.content)}</li>`).join('')
+                    : `<li>${formatMarkdownForHTML(list)}</li>`)
+                : `<li class="italic text-gray-500 print:text-slate-500">ไม่พบความทรงจำเดิมที่สอดคล้องกับบริบทนี้ (No corroborating memory retrieved for this decision context)</li>`;
+              return `<div class="bg-[#111213] border border-gray-800/80 p-3 rounded-lg print-card space-y-1">
+                <div class="font-bold text-amber-400 flex items-center justify-between text-xs border-b border-amber-500/20 pb-1">
+                  <span>📚 บริบทจากคลังความจำ (Memory Vault)</span>
+                  <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Phase 2/4 (Stage 4)</span>
+                </div>
+                <ul class="list-disc pl-4 text-[11px] text-gray-300 print:text-slate-800 space-y-0.5">${items}</ul>
+              </div>`;
             })()}
 
             <!-- ⚖️ Evidence + Counter-Evidence — single 2-column card (replaces Stage 7 + Stage 8 critique-first-item) -->
             ${(() => {
-              const ev = msg.pcaState.observations?.[0];
+              const evidenceStage = msg.pcaState.trace?.find(t => t.stage === 'evidence_evaluation');
+              const ev = evidenceStage?.output?.evaluation || evidenceStage?.output?.evidence_assessment;
               const cev = msg.pcaState.critique?.[0];
               if (ev || cev) {
                 return `<div class="bg-[#111213] border border-gray-800/80 p-3 rounded-lg print-card md:col-span-2 space-y-1.5">
                   <div class="font-bold text-emerald-400 flex items-center justify-between text-xs border-b border-emerald-500/20 pb-1">
                     <span>⚖️ หลักฐาน & ข้อโต้แย้ง (Evidence + Counter-Evidence)</span>
-                    <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Step 3/4</span>
+                    <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Phase 3/4 (Stages 5-8)</span>
                   </div>
                   <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
                     <div class="bg-emerald-500/5 print:bg-emerald-50 border border-emerald-500/20 print:border-emerald-200 rounded p-2 text-gray-300 print:text-slate-800">
                       <div class="text-[10px] font-bold text-emerald-400 print:text-emerald-800 mb-0.5">สนับสนุน</div>
-                      ${formatMarkdownForHTML(ev || 'ไม่มี')}
+                      ${formatMarkdownForHTML(ev || 'ยังไม่มีหลักฐานภายนอกที่ยืนยันได้ในขั้นตอนนี้')}
                     </div>
                     <div class="bg-rose-500/5 print:bg-rose-50 border border-rose-500/20 print:border-rose-200 rounded p-2 text-gray-300 print:text-slate-800">
                       <div class="text-[10px] font-bold text-rose-400 print:text-rose-800 mb-0.5">โต้แย้ง</div>
@@ -919,7 +931,7 @@ export const generateHTML = (session: ChatSession): string => {
             ${msg.pcaState.decision ? `<div class="bg-[#111213] border border-violet-500/30 print:border-violet-300 p-3 rounded-lg print-card md:col-span-2 space-y-1.5">
               <div class="font-bold text-violet-400 flex items-center justify-between text-xs border-b border-violet-500/20 pb-1">
                 <span>✅ Final Recommendation (Decision + Reflection)</span>
-                <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Step 4/4</span>
+                <span class="font-mono text-[9px] text-gray-400 print:text-slate-600 bg-gray-800/60 print:bg-slate-200 px-1.5 py-0.5 rounded">Phase 4/4 (Stages 9, 11)</span>
               </div>
               <div class="text-[12px] font-semibold text-gray-200 print:text-slate-900 leading-relaxed">${formatMarkdownForHTML(msg.pcaState.decision)}</div>
               ${msg.pcaState.reflection?.length ? msg.pcaState.reflection.map(r => `<div class="text-[10.5px] italic text-gray-400 print:text-slate-600">↳ ${formatMarkdownForHTML(r)}</div>`).join('') : ''}
@@ -927,7 +939,10 @@ export const generateHTML = (session: ChatSession): string => {
 
             <!-- ⏱️ Trace — 3-5 lines summary -->
             ${msg.pcaState.trace?.length ? `<div class="text-[10px] font-mono text-gray-500 print:text-slate-600 bg-black/30 print:bg-slate-100 rounded p-1.5 border border-gray-800/40 print:border-slate-200">
-              ⏱️ Trace (${Math.min(msg.pcaState.trace.length, 5)}/${msg.pcaState.trace.length}): ${msg.pcaState.trace.slice(0, 5).map(t => `${t.stage}: ${t.duration_ms ? (t.duration_ms/1000).toFixed(2)+'s' : '-'}`).join(' → ')}
+              ⏱️ Trace (${Math.min(msg.pcaState.trace.length, 5)}/${msg.pcaState.trace.length}): ${msg.pcaState.trace.slice(0, 5).map((t, i, arr) => {
+                const durationMs = t.duration_ms ?? (i > 0 ? new Date(t.timestamp).getTime() - new Date(arr[i - 1].timestamp).getTime() : null);
+                return `${t.stage}: ${durationMs != null && durationMs >= 0 ? (durationMs / 1000).toFixed(2) + 's' : 'completed'}`;
+              }).join(' → ')}
             </div>` : ''}
 
           </div>
