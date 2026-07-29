@@ -3050,7 +3050,11 @@ function App() {
                   isDarkMode ? "text-gray-500" : "text-gray-400"
                 }`}>
                   <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-pulse shrink-0" />
-                  <span className="truncate">กำลังวิเคราะห์…</span>
+                  <span className="truncate">
+                    {thinkingStep
+                      ? thinkingStep.replace(/^\d+\.\s*/, "")
+                      : "กำลังเริ่มวิเคราะห์…"}
+                  </span>
                   <span className="ml-auto font-mono tabular-nums">{streamProgress}%</span>
                 </div>
               )}
